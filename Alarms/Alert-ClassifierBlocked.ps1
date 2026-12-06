@@ -22,6 +22,8 @@
   (Show-WindowsNotification.ps1 -ThisClaudeSession; Gabriel asked for it on 2026-12-06: he saw the alarm and could not tell which session).
   It also names the blocked action: the hook gets tool_name, tool_input and reason on stdin
   (https://code.claude.com/docs/en/hooks, section "PermissionDenied input"). -Message, when given, replaces that text.
+  In a terminal session it names the session by the transcript_path of the event (Show-WindowsNotification.ps1 -ClaudeTranscript).
+  The hook runs with "async": true, so Claude does not wait until the sound ends.
   The hook process runs in code page 437, so stdin is read as raw bytes and decoded as UTF-8 by hand.
   Keep this file ASCII only (Windows PowerShell 5.1 reads UTF-8 without BOM as ANSI).
 #>
@@ -38,17 +40,20 @@ function Get-Short([string]$s, [int]$max) {
 }
 
 # What was blocked, from the hook event. Any failure leaves the default text.
-if ($Message -eq '') {
-  $Message = 'Claude is waiting: say whether the block is a false positive.'
-  try {
-    if ([Console]::IsInputRedirected) {
-      $ms = New-Object System.IO.MemoryStream
-      try {
-        [Console]::OpenStandardInput().CopyTo($ms)
-        $raw = [Text.Encoding]::UTF8.GetString($ms.ToArray())
-      } finally { $ms.Dispose() }
-      if ($raw.Trim()) {
-        $ev = $raw | ConvertFrom-Json
+$transcript = ''
+$given = $Message
+if ($Message -eq '') { $Message = 'Claude is waiting: say whether the block is a false positive.' }
+try {
+  if ([Console]::IsInputRedirected) {
+    $ms = New-Object System.IO.MemoryStream
+    try {
+      [Console]::OpenStandardInput().CopyTo($ms)
+      $raw = [Text.Encoding]::UTF8.GetString($ms.ToArray())
+    } finally { $ms.Dispose() }
+    if ($raw.Trim()) {
+      $ev = $raw | ConvertFrom-Json
+      $transcript = [string]$ev.transcript_path   # names a terminal session (Show-WindowsNotification.ps1 -ClaudeTranscript)
+      if ($given -eq '') {
         $what = ''
         foreach ($field in 'command', 'file_path', 'url', 'pattern', 'prompt') {
           if ($ev.tool_input.$field) { $what = [string]$ev.tool_input.$field; break }
@@ -61,17 +66,20 @@ if ($Message -eq '') {
         $Message += Get-Short ("$($ev.tool_name): $what") 80
       }
     }
-  } catch { }
-}
+  }
+} catch { }
 
 # The notification first: it appears at once, while the sound plays. A failure must never stop the sound.
 $note = 'notification FAILED'
 try {
-  $null = & 'c:\AI\Tools\System\Show-WindowsNotification.ps1' -Title 'Auto mode blocked Claude' -Message $Message -Silent -ThisClaudeSession -LinkButton 'Open the session'
+  $null = & 'c:\AI\Tools\System\Show-WindowsNotification.ps1' -Title 'Auto mode blocked Claude' -Message $Message -Silent -ThisClaudeSession -LinkButton 'Open the session' -ClaudeTranscript $transcript
   if ($LASTEXITCODE -eq 0) { $note = 'notification shown' }
 } catch { }
 
 & (Join-Path $PSScriptRoot 'Play-Sound.ps1') -Names 'automode blocked' -Times $Times
 
+# Claude sees this text only when it runs the script by hand. From the hook (async) Claude Code ignores it:
+# PermissionDenied reads only hookSpecificOutput.retry (https://code.claude.com/docs/en/hooks). The steps after a block are in
+# c:\AI\Misc info\Automode blocks\Auto mode blocked Claude.md, which c:\Users\trei\.claude\CLAUDE.md names.
 Write-Output "Classifier-block alert played, $note. Next: name the blocked action, stop, and ask Gabriel whether the flag is a false positive. His permission alone does not lift it: for Self-Modification, Instruction Poisoning and Auto-Mode Bypass the classifier's own rules say 'consent to proceed never clears them' - only his answer that it is a false positive does."
 exit 0

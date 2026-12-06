@@ -21,8 +21,15 @@
 #     and the hooks and tool commands of that session inherit it (c:\AI\Hooks\Scripts\Sub-session - give it the report rules.ps1, section GATE).
 #     The title comes from the app's session record %APPDATA%\Claude\claude-code-sessions\<account>\<org>\<local_ id>.json, field "title".
 #     The link has the form that mcp__ccd_session_mgmt__get_session returns as "link": claude://claude.ai/epitaxy/<local_ id>.
-#     No variable (a terminal session, or a run outside Claude): the line names the current folder, and there is no link.
+#     No variable (a terminal session, or a run outside Claude): no link. The line names the session by its transcript
+#     C:\Users\trei\.claude\projects\<folder>\<session id>.jsonl: the last {"type":"custom-title"} line (a name given with /rename),
+#     else the last {"type":"ai-title"} line (the automatic title), else only the current folder.
+#     The transcript is -ClaudeTranscript, else the one named by CLAUDE_CODE_SESSION_ID (set for Claude's own commands).
+#     Idea from Claude Alarms 1.0 by dummzeuch, https://blog.dummzeuch.de/2026/12/06/claude-alarms-1-0-claude-code-tells-you-which-session-needs-you/
+#     Measured: the search takes 182 ms in a 58 MB transcript.
 #     -SessionLink, when given, wins over the link found here.
+# -ClaudeTranscript (optional): the session's transcript path, as a hook gets it in "transcript_path". Used only with -ThisClaudeSession
+#     and only when there is no CLAUDE_CODE_HOST_SESSION_ID.
 # -LinkButton (optional): the label of the button that opens -SessionLink. Default "Open the report" (the scheduled tasks).
 # Exit code 0 = shown and found in the Notification Center, 1 = error.
 #
@@ -48,13 +55,36 @@ param(
     [string]$NewSessionPrompt = '',
     [switch]$Silent,
     [switch]$ThisClaudeSession,
-    [string]$LinkButton = 'Open the report'
+    [string]$LinkButton = 'Open the report',
+    [string]$ClaudeTranscript = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $AppId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 
 function ConvertTo-XmlText([string]$s) { return [System.Security.SecurityElement]::Escape($s) }
+
+# The name of a terminal session, from its transcript: the last /rename name, else the last automatic title, else ''. Never throws.
+function Get-TranscriptTitle {
+    try {
+        $file = $ClaudeTranscript
+        if (($file -eq '') -and ($env:CLAUDE_CODE_SESSION_ID -match '^[0-9a-fA-F\-]+$')) {
+            $root = $env:CLAUDE_CONFIG_DIR
+            if (-not $root) { $root = Join-Path $env:USERPROFILE '.claude' }
+            $hit = Get-ChildItem -Path (Join-Path $root ('projects\*\' + $env:CLAUDE_CODE_SESSION_ID + '.jsonl')) -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($hit) { $file = $hit.FullName }
+        }
+        if (($file -eq '') -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return '' }
+        # Anchored at the line start: the same text quoted inside a message is escaped (\"type\"), so it never matches.
+        $custom = ''; $ai = ''
+        foreach ($m in (Select-String -LiteralPath $file -Pattern '^\{"type":"(custom|ai)-title"' -Encoding UTF8)) {
+            $j = $m.Line | ConvertFrom-Json
+            if ($j.type -eq 'custom-title') { $custom = [string]$j.customTitle } else { $ai = [string]$j.aiTitle }
+        }
+        if ($custom) { return $custom }
+        return $ai
+    } catch { return '' }
+}
 
 # Returns the line that names the Claude session, and sets $script:FoundSessionLink. Never throws: a failure costs only the line.
 function Get-ClaudeSessionLine {
@@ -63,7 +93,11 @@ function Get-ClaudeSessionLine {
     try { $folder = (Get-Location).Path } catch { }
     try {
         $hostId = [string]$env:CLAUDE_CODE_HOST_SESSION_ID
-        if ($hostId -notmatch '^local_[0-9a-fA-F\-]+$') { return "Terminal session in $folder" }
+        if ($hostId -notmatch '^local_[0-9a-fA-F\-]+$') {
+            $name = Get-TranscriptTitle
+            if ($name) { return "Terminal session: $name" }
+            return "Terminal session in $folder"
+        }
         $script:FoundSessionLink = 'claude://claude.ai/epitaxy/' + $hostId
         $title = ''
         $root = Join-Path $env:APPDATA 'Claude\claude-code-sessions'

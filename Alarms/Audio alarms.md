@@ -10,6 +10,7 @@ An alarm script plays a sound and shows a Windows notification that stays until 
 | `c:\AI\Tools\Alarms\Alert-Firewall.ps1` | A program cannot reach the Internet, likely because of the TinyWall firewall (Socket Error 10013). |
 
 `Alert-ClassifierBlocked.ps1` and `Alert-ContextCompaction.ps1` are started by hooks. Never call them by hand.
+Hooks also run `Alert-INeedYou.ps1 -FromHook` when a turn stops on an API error (`StopFailure`) and when Claude waits for a permission answer or a form (`Notification`). Never pass `-FromHook` by hand.
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File "c:\AI\Tools\Alarms\Alert-INeedYou.ps1" -Message "Close the Delphi IDE so T72 can run"
@@ -17,6 +18,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "c:\AI\Tools\Alarms\Alert-IN
 
 `-Message` is the line shown in the notification. `-Times` repeats the sound. The script always exits with code 0.
 Every notification also names the Claude session that played it, and in the desktop app a click opens that session (`c:\AI\Tools\System\Show-WindowsNotification.ps1`, switch `-ThisClaudeSession`).
+A terminal session gets no link, but its name: the `/rename` name or the automatic title, read from its transcript.
 The classifier-block notification also shows the block reason and the blocked command, read from the hook event.
 Do not also send `PushNotification`: it sends nothing while Gabriel is active in the Claude desktop app.
 
