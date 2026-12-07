@@ -20,4 +20,5 @@ This file is for a session that changes the alarm scripts or their sounds.
 ## Hook-only scripts
 
 - `c:\AI\Tools\Alarms\Alert-ClassifierBlocked.ps1`: the `PermissionDenied` hook in `C:\Users\trei\.claude\settings.json` runs it when the auto-mode classifier denies an action. Claude runs it by hand only if that hook is gone.
+  It stays silent for the desktop app's own `archive_session` call denied as "Classifier unavailable", and for a reason that says "a hook changed this call's input"; it logs every denial to `c:\AI\Hooks\Logs\Classifier block hook.log`: the header of the script.
 - `c:\AI\Tools\Alarms\Alert-ContextCompaction.ps1`: the `PostCompact` hook runs it through `c:\AI\Hooks\Scripts\Compaction - play a sound.ps1`. Sound only, no notification.
