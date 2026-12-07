@@ -20,6 +20,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "c:\AI\Tools\Alarms\Alert-IN
 Every notification also names the Claude session that played it, and in the desktop app a click opens that session (`c:\AI\Tools\System\Show-WindowsNotification.ps1`, switch `-ThisClaudeSession`).
 A terminal session gets no link, but its name: the `/rename` name or the automatic title, read from its transcript.
 The classifier-block notification also shows the block reason and the blocked command, read from the hook event.
+A classifier block of the desktop app's own `archive_session` call ("Classifier unavailable"), or one whose reason says "a hook changed this call's input", plays no sound and shows no notification: Claude retries that call by itself (header of `Alert-ClassifierBlocked.ps1`).
 Do not also send `PushNotification`: it sends nothing while Gabriel is active in the Claude desktop app.
 
 Background, for a session that changes these scripts or their sounds: `c:\AI\Tools\Alarms\Audio alarms - notes.md`.
